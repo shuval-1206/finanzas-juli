@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control Financiero</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body { font-family: Arial; margin:0; padding:15px; background:#f2f2f2; }
+h2 { text-align:center; }
+.card { background:white; padding:15px; border-radius:15px; margin-bottom:15px; box-shadow:0 4px 10px rgba(0,0,0,0.05); }
+.balance { font-size:20px; font-weight:bold; text-align:center; margin-bottom:5px; }
+.anual { font-size:15px; text-align:center; color:#444; margin-top:5px;}
+select, input { width:100%; padding:12px; margin-top:8px; font-size:16px; border-radius:10px; border:1px solid #ddd; }
+button { width:100%; padding:14px; margin-top:10px; font-size:16px; border-radius:10px; border:none; background:#007bff; color:white; font-weight:bold; }
+canvas { max-width:100%; margin-top:10px;}
+.movimiento { border-bottom:1px solid #eee; padding:8px 0; font-size:14px; }
+.fecha { color:#888; font-size:12px; }
+.borrar { color:red; font-size:12px; cursor:pointer; float:right; }
+</style>
+</head>
+
+<body>
+
+<h2>💰 Control Financiero</h2>
+
+<div class="card">
+<div class="balance" id="balance">Balance mensual: $0</div>
+<select id="selectorMes" onchange="actualizar()"></select>
+<div class="anual" id="resumenAnual"></div>
+</div>
+
+<div class="card">
+<select id="tipo" onchange="actualizarCategorias()">
+<option value="ingreso">Ingreso</option>
+<option value="gasto">Gasto</option>
+</select>
+
+<input type="number" id="monto" placeholder="Monto">
+
+<select id="categoria"></select>
+
+<input type="date" id="fecha">
+
+<input type="text" id="descripcion" placeholder="Descripción">
+
+<button onclick="agregar()">Agregar Movimiento</button>
+</div>
+
+<div class="card">
+<h3>Resumen mensual</h3>
+<canvas id="graficoMensual"></canvas>
+</div>
+
+<div class="card">
+<h3>Evolución anual</h3>
+<canvas id="graficoAnual"></canvas>
+</div>
+
+<div class="card">
+<h3>Movimientos del mes</h3>
+<div id="listaMovimientos"></div>
+</div>
+
+<script>
+let datos = JSON.parse(localStorage.getItem("movimientos")) || [];
+
+let categorias = {
+ingreso: ["Sueldo", "Adelanto", "Combustible (compartido)", "Varios (Streaming / GamePass)"],
+gasto: [
+"Alquiler","Luz","Agua","Internet","Seguros",
+"Combustible","Mantenimiento vehículo",
+"Supermercado","Comidas","Salidas",
+"Tarjeta",
+"Imprevistos","Varios"
+]
+};
+
+function actualizarCategorias(){
+let tipo=document.getElementById("tipo").value;
+let select=document.getElementById("categoria");
+select.innerHTML="";
+categorias[tipo].forEach(cat=>{
+let option=document.createElement("option");
+option.textContent=cat;
+select.appendChild(option);
+});
+}
+
+function guardar(){
+localStorage.setItem("movimientos", JSON.stringify(datos));
+}
+
+function agregar(){
+let tipo=document.getElementById("tipo").value;
+let monto=parseFloat(document.getElementById("monto").value);
+let categoria=document.getElementById("categoria").value;
+let descripcion=document.getElementById("descripcion").value;
+let fecha=document.getElementById("fecha").value;
+
+if(!monto || !fecha) return alert("Completá monto y fecha");
+
+datos.push({tipo,monto,categoria,descripcion,fecha});
+guardar();
+actualizar();
+
+document.getElementById("monto").value="";
+document.getElementById("descripcion").value="";
+}
+
+function borrar(index){
+datos.splice(index,1);
+guardar();
+actualizar();
+}
+
+function cargarMeses(){
+let selector=document.getElementById("selectorMes");
+selector.innerHTML="";
+let mesesUnicos=new Set();
+
+datos.forEach(d=>{
+let f=new Date(d.fecha);
+mesesUnicos.add(f.getFullYear()+"-"+f.getMonth());
+});
+
+let hoy=new Date();
+mesesUnicos.add(hoy.getFullYear()+"-"+hoy.getMonth());
+
+Array.from(mesesUnicos).sort().reverse().forEach(m=>{
+let [año,mes]=m.split("-");
+let fecha=new Date(año,mes);
+let option=document.createElement("option");
+option.value=m;
+option.textContent=fecha.toLocaleString('es-ES',{month:'long',year:'numeric'});
+selector.appendChild(option);
+});
+}
+
+function actualizar(){
+cargarMeses();
+let selector=document.getElementById("selectorMes").value;
+if(!selector) return;
+
+let [añoSel,mesSel]=selector.split("-");
+let ingresos=0,gastos=0,ingAnual=0,gasAnual=0;
+
+let mesesBalance=Array(12).fill(0);
+
+let lista=document.getElementById("listaMovimientos");
+lista.innerHTML="";
+
+datos.forEach((d,index)=>{
+let f=new Date(d.fecha);
+
+if(f.getFullYear()==añoSel){
+if(d.tipo==="ingreso"){
+ingAnual+=d.monto;
+mesesBalance[f.getMonth()]+=d.monto;
+}else{
+gasAnual+=d.monto;
+mesesBalance[f.getMonth()]-=d.monto;
+}
+}
+
+if(f.getFullYear()==añoSel && f.getMonth()==mesSel){
+if(d.tipo==="ingreso") ingresos+=d.monto;
+else gastos+=d.monto;
+
+let div=document.createElement("div");
+div.className="movimiento";
+div.innerHTML=
+"<span class='borrar' onclick='borrar("+index+")'>🗑</span>"+
+"<strong>"+d.tipo.toUpperCase()+"</strong> - $"+d.monto+
+"<br>"+d.categoria+
+"<br><span class='fecha'>"+f.toLocaleDateString()+"</span>";
+lista.appendChild(div);
+}
+});
+
+document.getElementById("balance").innerText=
+"Balance mensual: $"+(ingresos-gastos);
+
+document.getElementById("resumenAnual").innerText=
+"Ingresos anuales: $"+ingAnual+
+" | Gastos anuales: $"+gasAnual+
+" | Balance anual: $"+(ingAnual-gasAnual);
+
+graficoMensual.data.datasets[0].data=[ingresos,gastos];
+graficoMensual.update();
+
+graficoAnual.data.datasets[0].data=mesesBalance;
+graficoAnual.update();
+}
+
+let graficoMensual=new Chart(document.getElementById("graficoMensual"),{
+type:'bar',
+data:{
+labels:['Ingresos','Gastos'],
+datasets:[{
+data:[0,0],
+backgroundColor:['#28a745','#dc3545']
+}]
+}
+});
+
+let graficoAnual=new Chart(document.getElementById("graficoAnual"),{
+type:'line',
+data:{
+labels:['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'],
+datasets:[{
+label:'Balance por mes',
+data:Array(12).fill(0),
+borderColor:'#007bff',
+fill:false
+}]
+}
+});
+
+document.getElementById("fecha").valueAsDate=new Date();
+actualizarCategorias();
+actualizar();
+</script>
+
+</body>
+</html>
